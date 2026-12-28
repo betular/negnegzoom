@@ -1,0 +1,481 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+  <title>3B Elektrik Alan (- -)</title>
+
+  <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/3.4.5/aframe/build/aframe-ar.js"></script>
+
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    canvas {
+      touch-action: none;
+    }
+
+    .a-enter-vr {
+      display: none !important;
+    }
+  </style>
+</head>
+
+<body>
+
+<a-scene
+  embedded
+  arjs="sourceType: webcam; debugUIEnabled: false;"
+  vr-mode-ui="enabled: false">
+
+  <a-marker preset="hiro">
+
+    <!-- BÜTÜN MODEL -->
+    <a-entity id="model-root">
+
+      <!-- SOL NEGATİF YÜK -->
+      <a-sphere
+        position="-0.65 0 0"
+        radius="0.15"
+        color="#0000FF">
+      </a-sphere>
+
+      <!-- SAĞ NEGATİF YÜK -->
+      <a-sphere
+        position="0.65 0 0"
+        radius="0.15"
+        color="#0000FF">
+      </a-sphere>
+
+      <!-- SOL ETİKET -->
+      <a-entity position="-0.65 0.35 0">
+
+        <a-plane
+          width="0.75"
+          height="0.25"
+          color="black"
+          opacity="0.9">
+        </a-plane>
+
+        <a-text
+          value="NEGATİF (-)"
+          color="white"
+          align="center"
+          position="0 0 0.02"
+          width="3">
+        </a-text>
+
+      </a-entity>
+
+      <!-- SAĞ ETİKET -->
+      <a-entity position="0.65 0.35 0">
+
+        <a-plane
+          width="0.75"
+          height="0.25"
+          color="black"
+          opacity="0.9">
+        </a-plane>
+
+        <a-text
+          value="NEGATİF (-)"
+          color="white"
+          align="center"
+          position="0 0 0.02"
+          width="3">
+        </a-text>
+
+      </a-entity>
+
+      <!-- ELEKTRİK ALAN -->
+      <a-entity id="field"></a-entity>
+
+    </a-entity>
+
+  </a-marker>
+
+  <a-entity camera></a-entity>
+
+</a-scene>
+
+<script>
+
+window.onload = () => {
+
+  const field = document.querySelector("#field");
+
+  const model = document.querySelector("#model-root");
+
+  const scene = document.querySelector("a-scene");
+
+  const THREE = AFRAME.THREE;
+
+  const fieldColor = "#3366CC";
+
+  const numSteps = 2000;
+
+  const stepSize = 0.025;
+
+  // NEGATİF YÜKLER
+  const charges = [
+    { x: -0.65, y: 0, z: 0, q: -1 },
+    { x:  0.65, y: 0, z: 0, q: -1 }
+  ];
+
+  // ELEKTRİK ALAN HESABI
+  function E(x, y, z) {
+
+    let Ex = 0;
+    let Ey = 0;
+    let Ez = 0;
+
+    charges.forEach(c => {
+
+      let dx = x - c.x;
+      let dy = y - c.y;
+      let dz = z - c.z;
+
+      let r2 = dx*dx + dy*dy + dz*dz;
+
+      let r = Math.sqrt(r2);
+
+      if (r < 0.0001) return;
+
+      let factor = c.q / (r2 * r);
+
+      Ex += factor * dx;
+      Ey += factor * dy;
+      Ez += factor * dz;
+
+    });
+
+    return { Ex, Ey, Ez };
+  }
+
+  // İKİ NOKTA ARASINDA ÇİZGİ OLUŞTUR
+  function addLine(start, end, radius) {
+
+    const direction = new THREE.Vector3()
+      .subVectors(end, start);
+
+    const length = direction.length();
+
+    const geometry = new THREE.CylinderGeometry(
+      radius,
+      radius,
+      length,
+      6
+    );
+
+    const material = new THREE.MeshBasicMaterial({
+      color: fieldColor
+    });
+
+    const mesh = new THREE.Mesh(
+      geometry,
+      material
+    );
+
+    mesh.position.copy(start)
+      .add(end)
+      .multiplyScalar(0.5);
+
+    mesh.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      direction.normalize()
+    );
+
+    field.object3D.add(mesh);
+  }
+
+  // VEKTÖR OKU OLUŞTUR
+  // Ok ucu iki çizgiden oluşur, koni kullanılmaz.
+  function addArrow(tip, direction) {
+
+    const dir = direction.clone().normalize();
+
+    // Okun yanlara açılma yönü
+    let reference = new THREE.Vector3(0, 0, 1);
+
+    if (Math.abs(dir.dot(reference)) > 0.95) {
+      reference.set(0, 1, 0);
+    }
+
+    const side = new THREE.Vector3()
+      .crossVectors(dir, reference)
+      .normalize();
+
+    const arrowLength = 0.11;
+    const arrowWidth = 0.045;
+
+    // Okun iki kolunun birleştiği uç
+    const leftBase = tip.clone()
+      .addScaledVector(dir, -arrowLength)
+      .addScaledVector(side, -arrowWidth);
+
+    const rightBase = tip.clone()
+      .addScaledVector(dir, -arrowLength)
+      .addScaledVector(side, arrowWidth);
+
+    // İki ince çizgili vektör ucu
+    addLine(tip, leftBase, 0.003);
+    addLine(tip, rightBase, 0.003);
+  }
+
+  // ELEKTRİK ALAN ÇİZGİSİ
+  function createLine(x0, y0, z0) {
+
+    let x = x0;
+    let y = y0;
+    let z = z0;
+
+    const points = [];
+
+    let reached = false;
+
+    for (let i = 0; i < numSteps; i++) {
+
+      let f = E(x, y, z);
+
+      let Ex = f.Ex;
+      let Ey = f.Ey;
+      let Ez = f.Ez;
+
+      let mag = Math.sqrt(
+        Ex*Ex + Ey*Ey + Ez*Ez
+      );
+
+      if (mag < 0.000001) break;
+
+      // NEGATİF YÜKTE ALAN YÖNÜ MERKEZE DOĞRUDUR
+      let dx = Ex / mag * stepSize;
+      let dy = Ey / mag * stepSize;
+      let dz = Ez / mag * stepSize;
+
+      let nx = x + dx;
+      let ny = y + dy;
+      let nz = z + dz;
+
+      points.push(
+        new THREE.Vector3(x, y, z)
+      );
+
+      // Yüklerden birine ulaşıldı mı?
+      for (let c of charges) {
+
+        let d = Math.sqrt(
+          (nx-c.x)**2 +
+          (ny-c.y)**2 +
+          (nz-c.z)**2
+        );
+
+        if (d < 0.16) {
+          reached = true;
+        }
+
+      }
+
+      x = nx;
+      y = ny;
+      z = nz;
+
+      if (reached) break;
+    }
+
+    if (points.length < 2) return;
+
+    // ÇİZGİYİ ÇİZ
+    for (let i = 0; i < points.length - 1; i++) {
+
+      addLine(
+        points[i],
+        points[i+1],
+        0.0025
+      );
+
+    }
+
+    // HER ÇİZGİDE TAM OLARAK BİR OK
+    // Ok çizginin orta noktasına yerleştirilir.
+    const middle = Math.floor(points.length / 2);
+
+    const arrowPosition = points[middle];
+
+    // Çizginin yerel yönünü hesapla
+    const previous = points[
+      Math.max(0, middle - 1)
+    ];
+
+    const next = points[
+      Math.min(points.length - 1, middle + 1)
+    ];
+
+    const direction = new THREE.Vector3()
+      .subVectors(next, previous)
+      .normalize();
+
+    // Negatif yüke doğru yönlü tek ok
+    addArrow(arrowPosition, direction);
+
+  }
+
+  // BAŞLANGIÇ NOKTALARI
+  // Uzak noktalar üzerinden alan çizgileri oluşturulur.
+  for (let t = 0; t < 360; t += 30) {
+
+    for (let p = -90; p <= 90; p += 30) {
+
+      let theta = t * Math.PI / 180;
+      let phi = p * Math.PI / 180;
+
+      let r = 8;
+
+      let x = r * Math.cos(phi) * Math.cos(theta);
+      let y = r * Math.sin(phi);
+      let z = r * Math.cos(phi) * Math.sin(theta);
+
+      if (Math.abs(x) < 0.08) continue;
+
+      createLine(x, y, z);
+
+    }
+  }
+
+  // TELEFONDA ZOOM VE DÖNDÜRME
+  scene.addEventListener('loaded', () => {
+
+    const canvas = scene.canvas;
+
+    let initialDistance = 0;
+    let initialScale = 1;
+
+    let previousX = 0;
+    let previousY = 0;
+
+    const minScale = 0.5;
+    const maxScale = 4;
+
+    // İKİ PARMAK ARASI MESAFE
+    function getDistance(t1, t2) {
+
+      const dx = t1.clientX - t2.clientX;
+      const dy = t1.clientY - t2.clientY;
+
+      return Math.sqrt(dx*dx + dy*dy);
+    }
+
+    // DOKUNMA BAŞLANGICI
+    canvas.addEventListener('touchstart', event => {
+
+      event.preventDefault();
+
+      if (event.touches.length === 1) {
+
+        previousX = event.touches[0].clientX;
+        previousY = event.touches[0].clientY;
+
+      }
+
+      if (event.touches.length === 2) {
+
+        initialDistance = getDistance(
+          event.touches[0],
+          event.touches[1]
+        );
+
+        initialScale = model.object3D.scale.x;
+
+      }
+
+    }, { passive: false });
+
+    // DÖNDÜRME VE YAKINLAŞTIRMA
+    canvas.addEventListener('touchmove', event => {
+
+      event.preventDefault();
+
+      // TEK PARMAKLA DÖNDÜRME
+      if (event.touches.length === 1) {
+
+        const currentX = event.touches[0].clientX;
+        const currentY = event.touches[0].clientY;
+
+        const deltaX = currentX - previousX;
+        const deltaY = currentY - previousY;
+
+        model.object3D.rotation.y += deltaX * 0.01;
+
+        model.object3D.rotation.x += deltaY * 0.01;
+
+        previousX = currentX;
+        previousY = currentY;
+
+      }
+
+      // İKİ PARMAKLA ZOOM
+      if (event.touches.length === 2) {
+
+        const currentDistance = getDistance(
+          event.touches[0],
+          event.touches[1]
+        );
+
+        if (initialDistance > 0) {
+
+          let scaleFactor =
+            currentDistance / initialDistance;
+
+          let newScale =
+            initialScale * scaleFactor;
+
+          newScale = Math.max(
+            minScale,
+            Math.min(maxScale, newScale)
+          );
+
+          model.object3D.scale.set(
+            newScale,
+            newScale,
+            newScale
+          );
+
+        }
+
+      }
+
+    }, { passive: false });
+
+    // DOKUNMA BİTİŞİ
+    canvas.addEventListener('touchend', event => {
+
+      initialDistance = 0;
+
+      if (event.touches.length === 1) {
+
+        previousX = event.touches[0].clientX;
+        previousY = event.touches[0].clientY;
+
+      }
+
+    });
+
+    canvas.addEventListener('touchcancel', () => {
+      initialDistance = 0;
+    });
+
+  });
+
+};
+
+</script>
+
+</body>
+</html>
